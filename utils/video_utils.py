@@ -149,10 +149,9 @@ def process_video(
                                 team_assigner.team_colors[team]
                             )
 
-        print("Drawing annotations...")
-        output_video_frames = tracker.draw_annotations(video_frames, tracks, None)
-
-        return output_video_frames, tracks
+        print("Basic processing completed, returning for post-processing...")
+        # Don't draw annotations here - return raw data for post-processing
+        return video_frames, tracks
 
     finally:
         if tmp_file_path and os.path.exists(tmp_file_path):

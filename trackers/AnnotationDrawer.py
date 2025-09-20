@@ -1,14 +1,29 @@
 import numpy as np
 import cv2
+import sys
+import os
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from utils import get_center_of_bbox, get_bbox_width
 
 
 class AnnotationDrawer:
+    def __init__(self):
+        # Base sizes for 1920x1080 resolution
+        self.reference_width = 1920
+        
+    def get_scale_factor(self, frame_width):
+        """Calculate scale factor based on frame width"""
+        return frame_width / self.reference_width
+    
     def draw_ellipse(self,frame,bbox,color,track_id=None):
         y2 = int(bbox[3])
         x_center, _ = get_center_of_bbox(bbox)
         width = get_bbox_width(bbox)
+        
+        # Scale sizes based on frame width
+        frame_height, frame_width = frame.shape[:2]
+        scale = self.get_scale_factor(frame_width)
 
         cv2.ellipse(
             frame,
@@ -18,16 +33,17 @@ class AnnotationDrawer:
             startAngle=-45,
             endAngle=235,
             color = color,
-            thickness=2,
+            thickness=max(1, int(2 * scale)),
             lineType=cv2.LINE_4
         )
 
-        rectangle_width = 40
-        rectangle_height=20
+        # Scale rectangle and font sizes
+        rectangle_width = int(40 * scale)
+        rectangle_height = int(20 * scale)
         x1_rect = x_center - rectangle_width//2
         x2_rect = x_center + rectangle_width//2
-        y1_rect = (y2- rectangle_height//2) +15
-        y2_rect = (y2+ rectangle_height//2) +15
+        y1_rect = (y2- rectangle_height//2) + int(15 * scale)
+        y2_rect = (y2+ rectangle_height//2) + int(15 * scale)
 
         if track_id is not None:
             cv2.rectangle(frame,
@@ -36,33 +52,39 @@ class AnnotationDrawer:
                           color,
                           cv2.FILLED)
             
-            x1_text = x1_rect+12
+            x1_text = x1_rect + int(12 * scale)
             if track_id > 99:
-                x1_text -=10
+                x1_text -= int(10 * scale)
             
+            # Keep text readable at low resolutions
+            font_scale = max(0.4, 0.6 * scale)
+            thickness = max(1, int(2 * scale))
             cv2.putText(
                 frame,
                 f"{track_id}",
-                (int(x1_text),int(y1_rect+15)),
+                (int(x1_text),int(y1_rect + 15 * scale)),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
+                font_scale,
                 (0,0,0),
-                2
+                thickness
             )
 
         return frame
 
-    def draw_traingle(self,frame,bbox,color):
+    def draw_triangle(self,frame,bbox,color):
         y= int(bbox[1])
         x,_ = get_center_of_bbox(bbox)
 
+        frame_height, frame_width = frame.shape[:2]
+        scale = self.get_scale_factor(frame_width)
+        
         triangle_points = np.array([
-            [x,y],
-            [x-10,y-20],
-            [x+10,y-20],
+            [x, y],
+            [x-int(10*scale), y-int(20*scale)],
+            [x+int(10*scale), y-int(20*scale)],
         ])
         cv2.drawContours(frame, [triangle_points],0,color, cv2.FILLED)
-        cv2.drawContours(frame, [triangle_points],0,(0,0,0), 2)
+        cv2.drawContours(frame, [triangle_points],0,(0,0,0), max(1, int(2*scale)))
 
         return frame
 
@@ -77,11 +99,16 @@ class AnnotationDrawer:
 
             # Draw Players
             for track_id, player in player_dict.items():
-                color = player.get("team_color",(0,0,255))
-                frame = self.draw_ellipse(frame, player["bbox"],color, track_id)
+                team_color = player.get("team_color", (0,0,255))
+                if isinstance(team_color, np.ndarray):
+                    color = tuple(map(int, team_color))
+                else:
+                    color = team_color
+                    
+                frame = self.draw_ellipse(frame, player["bbox"], color, track_id)
 
                 if player.get('has_ball',False):
-                    frame = self.draw_traingle(frame, player["bbox"],(0,0,255))
+                    frame = self.draw_triangle(frame, player["bbox"],(0,0,255))
 
             # Draw Referee
             for _, referee in referee_dict.items():
@@ -89,8 +116,31 @@ class AnnotationDrawer:
             
             # Draw ball 
             for track_id, ball in ball_dict.items():
-                frame = self.draw_traingle(frame, ball["bbox"],(0,255,0))
+                frame = self.draw_triangle(frame, ball["bbox"],(0,255,0))
 
             output_video_frames.append(frame)
 
         return output_video_frames
+
+    def draw_team_ball_control(self,frame,frame_num,team_ball_control):
+        # draw a semi-transparent rectagle 
+        overlay = frame.copy()
+        
+        frame_height, frame_width = frame.shape[:2]
+        scale = self.get_scale_factor(frame_width)
+        
+        cv2.rectangle(overlay, (int(1350*scale), int(850*scale)), (int(1900*scale), int(970*scale)),(255,255,255), -1 )
+        alpha = 0.4
+        cv2.addWeighted(overlay, alpha, frame, 1 - alpha, 0, frame)
+
+        team_ball_control_till_frame = team_ball_control[:frame_num+1]
+        # Get the number of time each team had ball control
+        team_1_num_frames = team_ball_control_till_frame[team_ball_control_till_frame==1].shape[0]
+        team_2_num_frames = team_ball_control_till_frame[team_ball_control_till_frame==2].shape[0]
+        team_1 = team_1_num_frames/(team_1_num_frames+team_2_num_frames)
+        team_2 = team_2_num_frames/(team_1_num_frames+team_2_num_frames)
+
+        cv2.putText(frame, f"Team 1 Ball Control: {team_1*100:.2f}%",(int(1400*scale),int(900*scale)), cv2.FONT_HERSHEY_SIMPLEX, scale*0.5, (0,0,0), max(1, int(3*scale)))
+        cv2.putText(frame, f"Team 2 Ball Control: {team_2*100:.2f}%",(int(1400*scale),int(950*scale)), cv2.FONT_HERSHEY_SIMPLEX, scale*0.5, (0,0,0), max(1, int(3*scale)))
+
+        return frame

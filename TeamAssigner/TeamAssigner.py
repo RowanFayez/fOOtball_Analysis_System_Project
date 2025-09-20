@@ -1,6 +1,14 @@
-from .ColorExtractor import ColorExtractor
-from .TeamColorAssigner import TeamColorAssigner
-from .PlayerTeamPredictor import PlayerTeamPredictor
+import sys
+import os
+import pathlib
+
+# Add current directory to sys.path for local imports
+current_dir = pathlib.Path(__file__).parent
+sys.path.insert(0, str(current_dir))
+
+from ColorExtractor import ColorExtractor
+from TeamColorAssigner import TeamColorAssigner
+from PlayerTeamPredictor import PlayerTeamPredictor
 
 class TeamAssigner:
     def __init__(self):
